@@ -129,7 +129,24 @@ try {
 }
 
 /* 6. live gateway (best effort) ------------------------------------------ */
-const base = process.env.DSH_BASE_URL || 'http://127.0.0.1:3080'
+// The port depends on the host: the CLI defaults to 3080, the desktop app uses
+// its own (19387 on this machine). Probe the usual candidates.
+const baseCandidates = [
+  process.env.DSH_BASE_URL,
+  'http://127.0.0.1:19387',
+  'http://127.0.0.1:3080',
+  'http://127.0.0.1:3000',
+].filter(Boolean)
+let base = baseCandidates[0]
+for (const url of baseCandidates) {
+  try {
+    await fetch(`${url}/dsh-messenger-gateway/status`, { signal: AbortSignal.timeout(1500) })
+    base = url
+    break
+  } catch {
+    /* try the next port */
+  }
+}
 try {
   const status = await (await fetch(`${base}/dsh-messenger-gateway/status`, { signal: AbortSignal.timeout(5000) })).json()
   record('外掛狀態', true, `uptime ${status.uptimeSec ?? '?'}s / activeChats ${status.activeChats ?? '?'} / sent ${status.stats?.sent ?? '?'} / errors ${status.stats?.errors ?? '?'}`)
