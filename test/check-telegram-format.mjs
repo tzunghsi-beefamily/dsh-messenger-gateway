@@ -37,11 +37,13 @@ ok('Markdown 粗體轉為 <b>', md.text.includes('<b>bold</b>'))
 ok('Markdown 行內程式碼轉為 <code>', md.text.includes('<code>code</code>'))
 ok('Markdown 斜體轉為 <i>', md.text.includes('<i>italic</i>'))
 ok('Markdown 仍帶 parseMode', md.parseMode === 'HTML')
-ok('Markdown 管線仍會轉義 HTML', markdownToTelegramHtml('a <b> b').includes('&lt;b&gt;'))
+// upstream 0.4.54: Telegram-safe tags are kept, unsafe markup is escaped.
+ok('Markdown 管線保留安全標籤', markdownToTelegramHtml('a <b> b').includes('<b>'))
+ok('Markdown 管線轉義不安全的 HTML', markdownToTelegramHtml('a <script>x</script> b').includes('&lt;script&gt;'))
 
 /* plain mode --------------------------------------------------------------- */
 const plain = prepareTelegramText('<b>x</b>', 'plain')
-ok('plain 模式不加 parseMode', plain.parseMode === undefined && plain.text === '<b>x</b>')
+ok('plain 模式不加 parseMode 並剝掉安全標籤', plain.parseMode === undefined && plain.text === 'x')
 
 /* entities the plugin writes on purpose ----------------------------------- */
 const entity = prepareTelegramText('<code>&lt;編號&gt;</code>', 'html')
