@@ -74,6 +74,18 @@ const never = () => new Promise(() => {})
   release({ buttonId: 'allow_once' })
   ok('Telegram 之後回答仍以 Telegram 為準', (await deciding) === 'allowed-once' && !guiAsked)
 }
+{
+  let release
+  const pending = new Promise((resolve, reject) => { release = reject })
+  const gw = makeGw({ ask: () => pending })
+  let guiAsked = false
+  const deciding = answerApproval(gw, '-100:7', req, async () => { guiAsked = true; return 'allowed-once' })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  gw.stopped = true // plugin hot reload/disable stops the old instance
+  release(new Error('gateway stopped'))
+  const outcome = await deciding
+  ok('審批途中 Gateway 被停用 → cancelled，不再 fallback 桌面', outcome === 'cancelled' && !guiAsked)
+}
 
 /* 手機送不到 / 逾時 → 才交給 GUI answerer ---------------------------------- */
 {
