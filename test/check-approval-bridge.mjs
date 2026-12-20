@@ -2,11 +2,11 @@
  * Offline checks for the approval bridge.
  *
  * The points that matter when a GUI session is driven from Telegram:
- *   - the phone is asked even though a GUI answerer exists (both run in parallel)
- *   - the first definitive answer wins, from either surface
- *   - nobody answering falls back to the chain result instead of hanging
- *   - the listener is registered with prepend so the GUI chain cannot swallow
- *     the request before Telegram is asked
+ *   - the phone is asked even though a GUI answerer exists (prepend)
+ *   - Telegram answers first and the GUI answerer (next) is NOT invoked, so no
+ *     second desktop dialog is left waiting after the phone already decided
+ *   - the GUI remains a fallback when Telegram cannot send / times out
+ *   - nobody answering falls back to 'unavailable' instead of hanging
  *
  *   node test/check-approval-bridge.mjs
  */
@@ -35,16 +35,19 @@ const makeGw = ({ ask } = {}) => ({
 const req = { toolName: 'Bash', reason: 'write outside the workspace' }
 const never = () => new Promise(() => {})
 
-/* 手機可以回答 -------------------------------------------------------------- */
+/* 手機可以回答，GUI answerer 完全不被呼叫 ---------------------------------- */
 {
   const gw = makeGw()
-  const outcome = await answerApproval(gw, '-100:7', req, never)
+  let guiAsked = false
+  const outcome = await answerApproval(gw, '-100:7', req, async () => { guiAsked = true; return 'rejected' })
   ok('Telegram「允許一次」→ allowed-once', outcome === 'allowed-once')
+  ok('Telegram 先回答後不呼叫 GUI answerer（桌面視窗不會出現）', !guiAsked)
 }
 {
   const gw = makeGw({ ask: async () => ({ buttonId: 'deny' }) })
-  const outcome = await answerApproval(gw, '-100:7', req, never)
-  ok('Telegram「拒絕」→ rejected', outcome === 'rejected')
+  let guiAsked = false
+  const outcome = await answerApproval(gw, '-100:7', req, async () => { guiAsked = true; return 'allowed-once' })
+  ok('Telegram「拒絕」→ rejected', outcome === 'rejected' && !guiAsked)
 }
 {
   const gw = makeGw({ ask: async () => ({ buttonId: 'allow_session' }) })
@@ -59,19 +62,29 @@ const never = () => new Promise(() => {})
   const outcome = await answerApproval(gw, '-100:7', req, async () => { askedAgain = true })
   ok('已在 allowlist 的工具不再詢問', outcome === 'allowed-once' && !askedAgain)
 }
-
-/* GUI 先回答, 手機那顆不再決定 --------------------------------------------- */
 {
-  const gw = makeGw({ ask: never })
-  const outcome = await answerApproval(gw, '-100:7', req, async () => 'rejected')
-  ok('GUI 先拒絕 → rejected(手機仍被詢問)', outcome === 'rejected')
+  let release
+  const pending = new Promise((resolve) => { release = resolve })
+  const gw = makeGw({ ask: () => pending })
+  let guiAsked = false
+  const deciding = answerApproval(gw, '-100:7', req, async () => { guiAsked = true; return 'allowed-once' })
+  await new Promise((resolve) => setTimeout(resolve, 20))
+  ok('等待 Telegram 卡片期間不會先開啟 GUI 視窗', !guiAsked)
+  release({ buttonId: 'allow_once' })
+  ok('Telegram 之後回答仍以 Telegram 為準', (await deciding) === 'allowed-once' && !guiAsked)
 }
 
-/* 手機沒回應 → 交給其他回答者 ---------------------------------------------- */
+/* 手機送不到 / 逾時 → 才交給 GUI answerer ---------------------------------- */
 {
   const gw = makeGw({ ask: async () => { throw new Error('messenger.ask timed out') } })
-  const outcome = await answerApproval(gw, '-100:7', req, async () => 'allowed-once')
-  ok('Telegram 逾時 → 採用 GUI 的答案', outcome === 'allowed-once')
+  let guiAsked = false
+  const outcome = await answerApproval(gw, '-100:7', req, async () => { guiAsked = true; return 'allowed-once' })
+  ok('Telegram 逾時 → 才交給 GUI，GUI 可允許', guiAsked && outcome === 'allowed-once')
+}
+{
+  const gw = makeGw({ ask: async () => { throw new Error('telegram send failed') } })
+  const outcome = await answerApproval(gw, '-100:7', req, async () => 'rejected')
+  ok('Telegram 無法送達 → GUI 的拒絕有效', outcome === 'rejected')
 }
 {
   const gw = makeGw({ ask: async () => { throw new Error('messenger.ask timed out') } })
