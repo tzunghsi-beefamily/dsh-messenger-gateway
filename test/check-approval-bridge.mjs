@@ -27,12 +27,13 @@ const ok = (label, condition) => {
 
 const makeGw = ({ ask } = {}) => ({
   chats: new Map([['-100:7', { target: { platform: 'telegram', chatId: '-100', threadId: 7 }, sessionAllowlist: new Set() }]]),
+  turnOrigin: new Map([['session-test', 'telegram']]),
   resolveLocale: () => 'zh',
   logger: { debug() {}, warn() {}, info() {} },
   messengerAsk: ask ?? (async () => ({ buttonId: 'allow_once' })),
 })
 
-const req = { toolName: 'Bash', reason: 'write outside the workspace' }
+const req = { toolName: 'Bash', reason: 'write outside the workspace', agent: { session: { id: 'session-test' } } }
 const never = () => new Promise(() => {})
 
 /* 手機可以回答，GUI answerer 完全不被呼叫 ---------------------------------- */
@@ -97,6 +98,24 @@ const never = () => new Promise(() => {})
   ok('兩邊都出錯 → unavailable', outcome === 'unavailable')
 }
 
+/* 依本回合來源路由: GUI 發起的回合只走桌面，不發 Telegram 卡片 ------------ */
+{
+  let telegramAsked = false
+  const gw = makeGw({ ask: async () => { telegramAsked = true; return { buttonId: 'allow_once' } } })
+  gw.turnOrigin.set('session-test', 'gui')
+  let guiAsked = false
+  const outcome = await answerApproval(gw, '-100:7', req, async () => { guiAsked = true; return 'rejected' })
+  ok('GUI 來源的回合 → 只問桌面、不問 Telegram', guiAsked && !telegramAsked && outcome === 'rejected')
+}
+{
+  let telegramAsked = false
+  const gw = makeGw({ ask: async () => { telegramAsked = true; return { buttonId: 'allow_once' } } })
+  gw.turnOrigin.clear()
+  let guiAsked = false
+  await answerApproval(gw, '-100:7', req, async () => { guiAsked = true; return 'allowed-once' })
+  ok('沒有 Telegram 來源標記(例如直接從 GUI 開同一 session) → 走桌面', guiAsked && !telegramAsked)
+}
+
 /* 沒有 chat / 沒有 target → 直接往下傳 ------------------------------------- */
 {
   const gw = makeGw()
@@ -114,9 +133,12 @@ const never = () => new Promise(() => {})
 
 /* 排序保證: 監聽器要以 prepend 註冊, 否則 GUI 會先吃掉請求 ----------------- */
 const gatewaySource = readFileSync(new URL('../lib/gateway.js', import.meta.url), 'utf8')
+const gatewayTurnSource = readFileSync(new URL('../lib/gateway-turn.js', import.meta.url), 'utf8')
 const approvalRegistrations = gatewaySource.match(/agentCtx\.on\('approval\/request'[^\n]*/g) || []
 ok('approval/request 監聽器有兩處(新建 + 接管)', approvalRegistrations.length === 2)
 ok('兩處都以 prepend 註冊', approvalRegistrations.every((line) => line.includes('prepend: true')))
+ok('Telegram 驅動回合會標記 turnOrigin=telegram', /gw\.turnOrigin\?\.set\(sessionId, 'telegram'\)/.test(gatewayTurnSource))
+ok('turn/end 會清除 turnOrigin', /this\.turnOrigin\.delete\(String\(session\?\.id \?\? ''\)\)/.test(gatewaySource))
 
 console.log(`\n${pass} 項通過`)
 assert.ok(pass > 0)

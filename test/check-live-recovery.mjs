@@ -48,6 +48,7 @@ const logLines = []
 const gw = {
   config: { telegram: { approvalsEnabled: true, approvalsSensitivity: 'mutations' } },
   chats: new Map(),
+  turnOrigin: new Map(),
   sessionToChat: new Map(),
   sessionToThread: new Map(),
   threadToSession: new Map(),
@@ -76,6 +77,7 @@ const chat = gw.chats.get(KEY)
 ok('重建的 chat 指向正確 Telegram 話題', chat?.target?.platform === 'telegram' && chat?.target?.chatId === '-1002218784215' && chat?.target?.threadId === 403)
 ok('重建的 chat 標記為進行中且可回收', chat?.turnActive === true && chat?.recovered === true && chat?.agent === liveAgent)
 ok('session map 也一起還原', gw.sessionToChat.get(SESSION) === KEY && gw.sessionToThread.get(SESSION)?.threadId === 403 && gw.threadToSession.get('-1002218784215:403') === SESSION)
+ok('重載接管的進行中回合標記為 Telegram 來源', gw.turnOrigin.get(SESSION) === 'telegram')
 ok('新 instance 重新掛上 approval hook', hookCalls.length === 1 && hookCalls[0].agent === liveAgent && hookCalls[0].key === KEY)
 ok('恢復模型選擇不被重建覆蓋（不傳 provider/model）', hookCalls[0].provider === undefined && hookCalls[0].model === undefined)
 ok('events.log 可看到 recover.live', logLines.includes(`recover.live(${SESSION})`))
@@ -83,7 +85,7 @@ ok('idle / 已消失 / 格式錯誤的 owner 不接管', !gw.chats.has('telegram
 
 /* 重啟後的 approval 確實會再問 Telegram，而不是只走 GUI ------------------ */
 const never = () => new Promise(() => {})
-const outcome = await answerApproval(gw, KEY, { toolName: 'ExitPlanMode', reason: 'test' }, never)
+const outcome = await answerApproval(gw, KEY, { toolName: 'ExitPlanMode', reason: 'test', agent: liveAgent }, never)
 ok('接管後 Telegram 會收到 approval 卡片並可用 allow_once 決定', asked && outcome === 'allowed-once')
 
 /* 已經在 chats 裡的 session 不重複接管 ----------------------------------- */
@@ -93,7 +95,7 @@ ok('已接管的 chat 不會重複掛 hook', again.length === 0 && hookCalls.len
 /* 原始碼 guard：start() 必須呼叫 recovery，turn/end 要釋放恢復的 chat ---- */
 const gatewaySource = readFileSync(new URL('../lib/gateway.js', import.meta.url), 'utf8')
 ok('Gateway.start() 呼叫 recoverLiveChats(this)', /async start\(\)[\s\S]{0,900}recoverLiveChats\(this\)/.test(gatewaySource))
-ok('turn/end 會呼叫 finishRecoveredTurn(session)', /if \(event\.type === 'turn\/end'\) this\.finishRecoveredTurn\(session\)/.test(gatewaySource))
+ok('turn/end 會呼叫 finishRecoveredTurn(session)', /if \(event\.type === 'turn\/end'\) \{[\s\S]{0,220}this\.finishRecoveredTurn\(session\)/.test(gatewaySource))
 
 console.log(`\n${pass} 項通過`)
 assert.ok(pass > 0)
