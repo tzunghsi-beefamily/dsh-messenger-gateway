@@ -60,7 +60,9 @@ ok('沒有標題時用 id 當標籤', untitled[0][0].text.includes('session-3f14
 
 /* 舊按鈕在重啟後仍可解析: 用磁碟上的真實 session 索引驗證前綴查詢 ---------- */
 const real = findStoredSession(sessionTapKey(GUI_ID), { includeSubagents: true })
-ok('8 字前綴可被 findStoredSession 解析或該 session 已不存在', real === undefined || String(real.id).includes(sessionTapKey(GUI_ID)))
+ok('GUI 的 8 字前綴可被 findStoredSession 解析或該 session 已不存在', real === undefined || String(real.id).includes(sessionTapKey(GUI_ID)))
+const realTg = findStoredSession(sessionTapKey(TG_ID), { includeSubagents: true })
+ok('Telegram session 的 8 字前綴可被 findStoredSession 解析或該 session 已不存在', realTg === undefined || realTg.id === TG_ID)
 
 /* /sessions 指令本身要回傳帶鍵盤的 payload -------------------------------- */
 const { handleGatewayCommand } = await import('../lib/gateway-commands.js')
